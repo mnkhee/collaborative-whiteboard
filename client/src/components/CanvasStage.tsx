@@ -47,9 +47,12 @@ export function CanvasStage() {
   const setCamera = useWhiteboardStore((s) => s.setCamera)
   const setSelectedId = useWhiteboardStore((s) => s.setSelectedId)
   const setSelectedIds = useWhiteboardStore((s) => s.setSelectedIds)
+  const checkpointHistory = useWhiteboardStore((s) => s.checkpointHistory)
   const addElement = useWhiteboardStore((s) => s.addElement)
   const updateElement = useWhiteboardStore((s) => s.updateElement)
   const deleteSelectedElements = useWhiteboardStore((s) => s.deleteSelectedElements)
+  const undo = useWhiteboardStore((s) => s.undo)
+  const redo = useWhiteboardStore((s) => s.redo)
 
   // Keep Stage matched to viewport size
   useEffect(() => {
@@ -60,9 +63,34 @@ export function CanvasStage() {
     return () => window.removeEventListener('resize', handleResize)
   }, [])
 
-  // Keyboard shortcuts: Space for pan, Backspace/Delete for selected shapes
+  // Keyboard shortcuts: Undo/Redo, Space for pan, Backspace/Delete for selected shapes
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return
+      }
+
+      const mod = e.metaKey || e.ctrlKey
+      const key = e.key.toLowerCase()
+
+      if (mod && key === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        setDraftId(null)
+        undo()
+        return
+      }
+
+      if ((e.ctrlKey && key === 'y') || (e.metaKey && e.shiftKey && key === 'z')) {
+        e.preventDefault()
+        setDraftId(null)
+        redo()
+        return
+      }
+
       if (e.code === 'Space' && !e.repeat) {
         setIsSpacePressed(true)
       }
@@ -70,6 +98,7 @@ export function CanvasStage() {
         deleteSelectedElements(selectedIds)
       }
     }
+
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') {
         setIsSpacePressed(false)
@@ -77,13 +106,14 @@ export function CanvasStage() {
         panStartRef.current = null
       }
     }
+
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [selectedIds, deleteSelectedElements])
+  }, [selectedIds, deleteSelectedElements, undo, redo])
 
   // Attach Konva Transformer to all currently selected shapes
   useEffect(() => {
@@ -240,18 +270,24 @@ export function CanvasStage() {
     if (!current || !pos) return
 
     if (current.type === 'pen') {
-      updateElement(draftId, {
-        points: [...current.points, pos.x, pos.y],
-      })
+      updateElement(draftId, { points: [...current.points, pos.x, pos.y] }, false)
     } else if (current.type === 'rect' || current.type === 'ellipse') {
-      updateElement(draftId, {
-        width: pos.x - current.x,
-        height: pos.y - current.y,
-      })
+      updateElement(
+        draftId,
+        {
+          width: pos.x - current.x,
+          height: pos.y - current.y,
+        },
+        false
+      )
     } else if (current.type === 'arrow') {
-      updateElement(draftId, {
-        points: [current.points[0], current.points[1], pos.x, pos.y],
-      })
+      updateElement(
+        draftId,
+        {
+          points: [current.points[0], current.points[1], pos.x, pos.y],
+        },
+        false
+      )
     }
   }
 
@@ -301,11 +337,18 @@ export function CanvasStage() {
       onTap: () => {
         if (activeTool === 'select') setSelectedId(el.id)
       },
+      onDragStart: () => {
+        checkpointHistory()
+      },
       onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
-        updateElement(el.id, {
-          x: e.target.x(),
-          y: e.target.y(),
-        })
+        updateElement(
+          el.id,
+          {
+            x: e.target.x(),
+            y: e.target.y(),
+          },
+          false
+        )
       },
     }
 
