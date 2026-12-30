@@ -1,122 +1,79 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import {
+  MousePointer2,
+  Pencil,
+  Square,
+  Circle,
+  MoveRight,
+  Type,
+} from 'lucide-react'
+import { useWhiteboardStore } from './store/useWhiteboardStore'
+import type { ToolType } from './types/whiteboard'
 
-function App() {
-  const [count, setCount] = useState(0)
+const TOOLS: { id: ToolType; label: string; icon: React.ReactNode }[] = [
+  { id: 'select', label: 'Select', icon: <MousePointer2 className="h-4 w-4" /> },
+  { id: 'pen', label: 'Pen', icon: <Pencil className="h-4 w-4" /> },
+  { id: 'rect', label: 'Rectangle', icon: <Square className="h-4 w-4" /> },
+  { id: 'ellipse', label: 'Ellipse', icon: <Circle className="h-4 w-4" /> },
+  { id: 'arrow', label: 'Arrow', icon: <MoveRight className="h-4 w-4" /> },
+  { id: 'text', label: 'Text', icon: <Type className="h-4 w-4" /> },
+]
+
+const COLORS = ['#18181b', '#ef4444', '#3b82f6', '#22c55e', '#f59e0b']
+
+export default function App() {
+  const activeTool = useWhiteboardStore((s) => s.activeTool)
+  const strokeColor = useWhiteboardStore((s) => s.strokeColor)
+  const zoom = useWhiteboardStore((s) => s.camera.zoom)
+  const setActiveTool = useWhiteboardStore((s) => s.setActiveTool)
+  const setStrokeColor = useWhiteboardStore((s) => s.setStrokeColor)
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="relative h-screen w-screen overflow-hidden bg-neutral-50 text-neutral-900">
+      {/* toolbar */}
+      <div className="fixed top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-sm">
+        {TOOLS.map((tool) => (
+          <button
+            key={tool.id}
+            onClick={() => setActiveTool(tool.id)}
+            title={tool.label}
+            className={`rounded-lg p-2 transition-colors ${
+              activeTool === tool.id
+                ? 'bg-neutral-900 text-white'
+                : 'text-neutral-600 hover:bg-neutral-100'
+            }`}
+          >
+            {tool.icon}
+          </button>
+        ))}
 
-      <div className="ticks"></div>
+        <div className="mx-1 h-5 w-px bg-neutral-200" />
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+        <div className="flex items-center gap-1.5 px-1">
+          {COLORS.map((color) => (
+            <button
+              key={color}
+              onClick={() => setStrokeColor(color)}
+              style={{ backgroundColor: color }}
+              aria-label={`Set stroke color ${color}`}
+              className={`h-5 w-5 rounded-full transition-transform ${
+                strokeColor === color
+                  ? 'scale-110 ring-2 ring-neutral-400 ring-offset-1'
+                  : 'hover:scale-105'
+              }`}
+            />
+          ))}
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      </div>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      {/* canvas */}
+      <main className="flex h-full w-full items-center justify-center text-sm text-neutral-400">
+        Konva Stage mounts here (Active tool: <span className="ml-1 font-medium text-neutral-700">{activeTool}</span>)
+      </main>
+
+      {/* zoom */}
+      <div className="fixed right-4 bottom-4 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-600 shadow-sm">
+        {Math.round(zoom * 100)}%
+      </div>
+    </div>
   )
 }
-
-export default App
