@@ -6,6 +6,7 @@ import {
   MoveRight,
   Type,
 } from 'lucide-react'
+import { CanvasStage } from './components/CanvasStage'
 import { useWhiteboardStore } from './store/useWhiteboardStore'
 import type { ToolType } from './types/whiteboard'
 
@@ -26,6 +27,7 @@ export default function App() {
   const zoom = useWhiteboardStore((s) => s.camera.zoom)
   const setActiveTool = useWhiteboardStore((s) => s.setActiveTool)
   const setStrokeColor = useWhiteboardStore((s) => s.setStrokeColor)
+  const resetCamera = useWhiteboardStore((s) => s.resetCamera)
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-neutral-50 text-neutral-900">
@@ -65,15 +67,19 @@ export default function App() {
         </div>
       </div>
 
-      {/* canvas */}
-      <main className="flex h-full w-full items-center justify-center text-sm text-neutral-400">
-        Konva Stage mounts here (Active tool: <span className="ml-1 font-medium text-neutral-700">{activeTool}</span>)
+      {/* infinite konva canvas */}
+      <main className="h-full w-full">
+        <CanvasStage />
       </main>
 
-      {/* zoom */}
-      <div className="fixed right-4 bottom-4 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-600 shadow-sm">
+      {/* zoom readout / reset button */}
+      <button
+        onClick={resetCamera}
+        title="Reset view to 100%"
+        className="fixed right-4 bottom-4 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-medium text-neutral-600 shadow-sm hover:bg-neutral-50"
+      >
         {Math.round(zoom * 100)}%
-      </div>
+      </button>
     </div>
   )
 }
