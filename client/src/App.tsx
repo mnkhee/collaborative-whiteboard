@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import {
   MousePointer2,
   Pencil,
@@ -7,6 +8,7 @@ import {
   Type,
 } from 'lucide-react'
 import { CanvasStage } from './components/CanvasStage'
+import { getRoomIdFromUrl, initYjsSync } from './collab/yjsSync'
 import { useWhiteboardStore } from './store/useWhiteboardStore'
 import type { ToolType } from './types/whiteboard'
 
@@ -29,9 +31,27 @@ export default function App() {
   const setStrokeColor = useWhiteboardStore((s) => s.setStrokeColor)
   const resetCamera = useWhiteboardStore((s) => s.resetCamera)
 
+  const [roomId] = useState(() => getRoomIdFromUrl())
+  const [status, setStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
+
+  useEffect(() => {
+    const conn = initYjsSync(roomId)
+
+    const onStatus = (event: { status: 'connecting' | 'connected' | 'disconnected' }) => {
+      setStatus(event.status)
+    }
+
+    setStatus(conn.provider.wsconnected ? 'connected' : 'connecting')
+    conn.provider.on('status', onStatus)
+
+    return () => {
+      conn.provider.off('status', onStatus)
+    }
+  }, [roomId])
+
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-neutral-50 text-neutral-900">
-      {/* toolbar */}
+      {/* Floating Toolbar */}
       <div className="fixed top-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-neutral-200 bg-white p-1.5 shadow-sm">
         {TOOLS.map((tool) => (
           <button
@@ -67,12 +87,27 @@ export default function App() {
         </div>
       </div>
 
-      {/* infinite konva canvas */}
+      {/* Room & Sync Status */}
+      <div className="fixed top-4 left-4 z-10 flex items-center gap-2 rounded-lg border border-neutral-200 bg-white px-3 py-1.5 text-xs text-neutral-600 shadow-sm">
+        <span
+          className={`h-2 w-2 rounded-full ${
+            status === 'connected'
+              ? 'bg-emerald-500'
+              : status === 'connecting'
+                ? 'bg-amber-400'
+                : 'bg-neutral-400'
+          }`}
+        />
+        <span className="font-medium text-neutral-800">{roomId}</span>
+        <span className="text-neutral-400">({status})</span>
+      </div>
+
+      {/* Infinite Konva Canvas */}
       <main className="h-full w-full">
         <CanvasStage />
       </main>
 
-      {/* zoom readout / reset button */}
+      {/* Zoom Readout / Reset Button */}
       <button
         onClick={resetCamera}
         title="Reset view to 100%"

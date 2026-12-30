@@ -37,6 +37,7 @@ interface WhiteboardStore {
   deleteSelectedElements: (ids: string[], recordHistory?: boolean) => void
   undo: () => void
   redo: () => void
+  replaceElementsFromRemote: (elements: ElementsMap) => void
 }
 
 const DEFAULT_CAMERA: Camera = { x: 0, y: 0, zoom: 1 }
@@ -182,5 +183,15 @@ export const useWhiteboardStore = create<WhiteboardStore>((set) => ({
         selectedIds: nextSelected,
         selectedId: nextSelected[0] ?? null,
       }
+    }),
+
+    replaceElementsFromRemote: (elements) =>
+        set((state) => {
+            const nextSelected = pruneSelection(state.selectedIds, elements)
+            return {
+            elements,
+            selectedIds: nextSelected,
+            selectedId: nextSelected[0] ?? null,
+            }
     }),
 }))
