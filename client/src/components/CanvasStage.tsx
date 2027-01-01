@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Arrow, Ellipse, Layer, Line, Rect, Stage, Transformer } from 'react-konva'
 import type Konva from 'konva'
+import {
+  setLocalCursor,
+  setLocalSelection,
+  subscribePeers,
+  type PeerPresence,
+} from '../collab/yjsSync'
+import { RemoteCursorsLayer } from './RemoteCursorsLayer'
 import { useWhiteboardStore } from '../store/useWhiteboardStore'
 import type { BoardElement } from '../types/whiteboard'
 import {
@@ -13,6 +20,10 @@ import {
 
 const ZOOM_SCALE_BY = 1.08
 
+interface CanvasStageProps {
+  roomId: string
+}
+
 interface MarqueeBox {
   startX: number
   startY: number
@@ -20,7 +31,7 @@ interface MarqueeBox {
   currentY: number
 }
 
-export function CanvasStage() {
+export function CanvasStage({ roomId }: CanvasStageProps) {
   const stageRef = useRef<Konva.Stage>(null)
   const transformerRef = useRef<Konva.Transformer>(null)
   const shapeRefs = useRef<Map<string, Konva.Node>>(new Map())
@@ -34,8 +45,12 @@ export function CanvasStage() {
   const panStartRef = useRef<{ x: number; y: number; camX: number; camY: number } | null>(null)
 
   const [draftId, setDraftId] = useState<string | null>(null)
+  const draftIdRef = useRef<string | null>(null)
   const [marquee, setMarquee] = useState<MarqueeBox | null>(null)
   const didMarqueeRef = useRef(false)
+  const lastCursorSentRef = useRef(0)
+
+  const [peers, setPeers] = useState<PeerPresence[]>([])
 
   const activeTool = useWhiteboardStore((s) => s.activeTool)
   const strokeColor = useWhiteboardStore((s) => s.strokeColor)
@@ -54,6 +69,11 @@ export function CanvasStage() {
   const undo = useWhiteboardStore((s) => s.undo)
   const redo = useWhiteboardStore((s) => s.redo)
 
+  const setDraft = (id: string | null) => {
+    draftIdRef.current = id
+    setDraftId(id)
+  }
+
   // Keep Stage matched to viewport size
   useEffect(() => {
     const handleResize = () => {
@@ -62,6 +82,16 @@ export function CanvasStage() {
     window.addEventListener('resize', handleResize)
     return () => window.removeEventListener('resize', handleResize)
   }, [])
+
+  // Subscribe to remote awareness peers
+  useEffect(() => {
+    return subscribePeers(setPeers)
+  }, [roomId])
+
+  // Broadcast local selection to awareness
+  useEffect(() => {
+    setLocalSelection(selectedIds)
+  }, [selectedIds])
 
   // Keyboard shortcuts: Undo/Redo, Space for pan, Backspace/Delete for selected shapes
   useEffect(() => {
@@ -79,14 +109,14 @@ export function CanvasStage() {
 
       if (mod && key === 'z' && !e.shiftKey) {
         e.preventDefault()
-        setDraftId(null)
+        setDraft(null)
         undo()
         return
       }
 
       if ((e.ctrlKey && key === 'y') || (e.metaKey && e.shiftKey && key === 'z')) {
         e.preventDefault()
-        setDraftId(null)
+        setDraft(null)
         redo()
         return
       }
@@ -214,7 +244,7 @@ export function CanvasStage() {
 
     const id = crypto.randomUUID()
     setSelectedId(null)
-    setDraftId(id)
+    setDraft(id)
 
     const base = {
       id,
@@ -238,8 +268,16 @@ export function CanvasStage() {
   }
 
   const handleMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const pos = getWorldPointer()
+    if (pos) {
+      const now = performance.now()
+      if (now - lastCursorSentRef.current > 25) {
+        lastCursorSentRef.current = now
+        setLocalCursor(pos)
+      }
+    }
+
     if (marquee) {
-      const pos = getWorldPointer()
       if (!pos) return
       const moved =
         Math.hypot(pos.x - marquee.startX, pos.y - marquee.startY) * camera.zoom > 4
@@ -264,16 +302,16 @@ export function CanvasStage() {
       return
     }
 
-    if (!draftId) return
-    const current = elements[draftId]
-    const pos = getWorldPointer()
+    const activeDraftId = draftIdRef.current
+    if (!activeDraftId) return
+    const current = useWhiteboardStore.getState().elements[activeDraftId]
     if (!current || !pos) return
 
     if (current.type === 'pen') {
-      updateElement(draftId, { points: [...current.points, pos.x, pos.y] }, false)
+      updateElement(activeDraftId, { points: [...current.points, pos.x, pos.y] }, false)
     } else if (current.type === 'rect' || current.type === 'ellipse') {
       updateElement(
-        draftId,
+        activeDraftId,
         {
           width: pos.x - current.x,
           height: pos.y - current.y,
@@ -282,7 +320,7 @@ export function CanvasStage() {
       )
     } else if (current.type === 'arrow') {
       updateElement(
-        draftId,
+        activeDraftId,
         {
           points: [current.points[0], current.points[1], pos.x, pos.y],
         },
@@ -294,13 +332,14 @@ export function CanvasStage() {
   const handleMouseUp = () => {
     if (marquee) {
       if (didMarqueeRef.current) {
+        const latestElements = useWhiteboardStore.getState().elements
         const box = normalizeRect(
           marquee.startX,
           marquee.startY,
           marquee.currentX,
           marquee.currentY
         )
-        const matchedIds = Object.values(elements)
+        const matchedIds = Object.values(latestElements)
           .filter((el) => !el.isDeleted && rectsIntersect(box, getElementBounds(el)))
           .map((el) => el.id)
         setSelectedIds(matchedIds)
@@ -311,9 +350,14 @@ export function CanvasStage() {
       setIsPanning(false)
       panStartRef.current = null
     }
-    if (draftId) {
-      setDraftId(null)
+    if (draftIdRef.current) {
+      setDraft(null)
     }
+  }
+
+  const handleMouseLeave = () => {
+    handleMouseUp()
+    setLocalCursor(null)
   }
 
   const registerRef = (id: string) => (node: Konva.Node | null) => {
@@ -329,6 +373,7 @@ export function CanvasStage() {
     const commonProps = {
       id: el.id,
       ref: registerRef(el.id),
+      listening: isSelectable,
       draggable: isSelectable,
       onClick: (e: Konva.KonvaEventObject<MouseEvent>) => {
         if (e.evt.button !== 0 || didMarqueeRef.current) return
@@ -445,7 +490,7 @@ export function CanvasStage() {
 
   return (
     <div
-      className={`h-full w-full ${cursorClass}`}
+      className={`h-full w-full touch-none select-none ${cursorClass}`}
       style={gridStyle}
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -461,7 +506,7 @@ export function CanvasStage() {
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        onMouseLeave={handleMouseUp}
+        onMouseLeave={handleMouseLeave}
       >
         <Layer>
           {Object.values(elements).map(renderElement)}
@@ -480,6 +525,7 @@ export function CanvasStage() {
             />
           )}
         </Layer>
+        <RemoteCursorsLayer peers={peers} zoom={camera.zoom} />
       </Stage>
     </div>
   )

@@ -81,6 +81,23 @@ function syncStoreDiffToYMap(
   }
 }
 
+export interface PeerPresence {
+  clientId: number
+  name: string
+  color: string
+  cursor: { x: number; y: number } | null
+  selectedIds: string[]
+}
+
+export interface CollabConnection {
+  roomId: string
+  doc: Y.Doc
+  elementsMap: Y.Map<BoardElement>
+  provider: WebsocketProvider
+  awareness: WebsocketProvider['awareness']
+  destroy: () => void
+}
+
 export function initYjsSync(
   roomId = getRoomIdFromUrl(),
   wsUrl = import.meta.env.VITE_WS_URL || DEFAULT_WS_URL
@@ -138,8 +155,100 @@ export function initYjsSync(
     }
   }
 
-  activeConnection = { roomId, doc, elementsMap, provider, destroy }
+  activeConnection = { roomId, doc, elementsMap, provider, destroy, awareness: provider.awareness }
   return activeConnection
+}
+
+const PEER_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899']
+
+export function getLocalPeerIdentity(): { name: string; color: string } {
+  const storageKey = 'whiteboard-peer-identity'
+  try {
+    const saved = sessionStorage.getItem(storageKey)
+    if (saved) return JSON.parse(saved) as { name: string; color: string }
+  } catch {
+    // ignore storage errors
+  }
+
+  const identity = {
+    name: `Guest ${Math.floor(100 + Math.random() * 900)}`,
+    color: PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)],
+  }
+
+  try {
+    sessionStorage.setItem(storageKey, JSON.stringify(identity))
+  } catch {
+    // ignore storage errors
+  }
+
+  return identity
+}
+
+export function setLocalCursor(cursor: { x: number; y: number } | null) {
+  const awareness = activeConnection?.awareness
+  if (!awareness) return
+  const current = (awareness.getLocalState() ?? {}) as Record<string, unknown>
+  awareness.setLocalStateField('cursor', cursor)
+  if (!current.user) {
+    awareness.setLocalStateField('user', getLocalPeerIdentity())
+  }
+}
+
+export function setLocalSelection(selectedIds: string[]) {
+  const awareness = activeConnection?.awareness
+  if (!awareness) return
+  awareness.setLocalStateField('selectedIds', selectedIds)
+}
+
+export function setLocalUserName(name: string) {
+  const awareness = activeConnection?.awareness
+  if (!awareness) return
+  const current = getLocalPeerIdentity()
+  const updated = { ...current, name: name.trim() || current.name }
+  try {
+    sessionStorage.setItem('whiteboard-peer-identity', JSON.stringify(updated))
+  } catch {
+    // ignore storage errors
+  }
+  awareness.setLocalStateField('user', updated)
+}
+
+export function subscribePeers(callback: (peers: PeerPresence[]) => void): () => void {
+  const awareness = activeConnection?.awareness
+  if (!awareness) {
+    callback([])
+    return () => {}
+  }
+
+  const identity = getLocalPeerIdentity()
+  awareness.setLocalStateField('user', identity)
+
+  const emit = () => {
+    const peers: PeerPresence[] = []
+    awareness.getStates().forEach((state, clientId) => {
+      if (clientId === awareness.clientID) return
+      const record = state as {
+        user?: { name?: string; color?: string }
+        cursor?: { x: number; y: number } | null
+        selectedIds?: string[]
+      }
+      peers.push({
+        clientId,
+        name: record.user?.name || `Peer ${clientId}`,
+        color: record.user?.color || '#3b82f6',
+        cursor: record.cursor ?? null,
+        selectedIds: Array.isArray(record.selectedIds) ? record.selectedIds : [],
+      })
+    })
+    callback(peers)
+  }
+
+  emit()
+  awareness.on('change', emit)
+
+  return () => {
+    awareness.off('change', emit)
+  }
 }
 
 export function destroyYjsSync() {
